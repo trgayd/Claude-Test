@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Space Hangman</title>
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #04091a;
+      font-family: 'Press Start 2P', monospace;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* ---------- Starfield ---------- */
+    #stars-canvas {
+      position: fixed;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+    }
+
+    /* ---------- Glow utilities ---------- */
+    .glow-cyan  { text-shadow: 0 0 8px #0ff, 0 0 20px #0ff; }
+    .glow-pink  { text-shadow: 0 0 8px #f0f, 0 0 20px #f0f; }
+    .glow-green { text-shadow: 0 0 8px #0f8, 0 0 20px #0f8; }
+    .glow-red   { text-shadow: 0 0 8px #f44, 0 0 20px #f44; }
+
+    /* ---------- Keyboard buttons ---------- */
+    .key-btn {
+      position: relative;
+      border-radius: 8px;
+      border-bottom: 4px solid rgba(0,0,0,0.5);
+      font-family: 'Press Start 2P', monospace;
+      font-size: 0.6rem;
+      width: 2.4rem;
+      height: 2.4rem;
+      cursor: pointer;
+      transition: transform 0.08s, border-bottom-width 0.08s, opacity 0.2s;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      outline: none;
+    }
+    @media (min-width: 400px) {
+      .key-btn { width: 2.7rem; height: 2.7rem; font-size: 0.65rem; }
+    }
+    .key-btn:not(:disabled):hover { filter: brightness(1.2); }
+    .key-btn:not(:disabled):active {
+      transform: translateY(3px);
+      border-bottom-width: 1px;
+    }
+    .key-btn:disabled { cursor: default; }
+
+    /* ---------- Play again button ---------- */
+    .play-btn {
+      font-family: 'Press Start 2P', monospace;
+      font-size: 0.65rem;
+      letter-spacing: 0.05em;
+      padding: 0.85rem 1.6rem;
+      border-radius: 10px;
+      border: none;
+      border-bottom: 5px solid rgba(0,0,0,0.5);
+      cursor: pointer;
+      background: linear-gradient(135deg, #7c3aed, #db2777);
+      color: #fff;
+      text-shadow: 0 0 8px #fff;
+      transition: transform 0.08s, filter 0.15s;
+    }
+    .play-btn:hover { filter: brightness(1.2); }
+    .play-btn:active { transform: translateY(3px); border-bottom-width: 2px; }
+
+    /* ---------- Word tile ---------- */
+    .letter-tile {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .letter-tile span {
+      font-family: 'Press Start 2P', monospace;
+      font-size: 1rem;
+      min-width: 1.2rem;
+      text-align: center;
+    }
+    @media (min-width: 400px) {
+      .letter-tile span { font-size: 1.2rem; min-width: 1.4rem; }
+    }
+    .letter-tile .underline-bar {
+      height: 3px;
+      width: 100%;
+      background: #00d4ff;
+      box-shadow: 0 0 6px #00d4ff;
+    }
+
+    /* ---------- Hint box ---------- */
+    .hint-box {
+      background: rgba(0, 212, 255, 0.06);
+      border: 1px solid rgba(0, 212, 255, 0.25);
+      border-radius: 8px;
+      padding: 0.5rem 1rem;
+      font-family: 'Press Start 2P', monospace;
+      font-size: 0.5rem;
+      line-height: 1.7;
+      color: #8ecfde;
+      text-align: center;
+      max-width: 340px;
+    }
+
+    /* ---------- Animated pulse on win ---------- */
+    @keyframes pulseGlow {
+      0%, 100% { text-shadow: 0 0 8px #0f8, 0 0 20px #0f8; }
+      50%       { text-shadow: 0 0 20px #0f8, 0 0 50px #0f8; }
+    }
+    .win-pulse { animation: pulseGlow 1s ease-in-out infinite; }
+
+    @keyframes shake {
+      0%,100% { transform: translateX(0); }
+      20%      { transform: translateX(-6px); }
+      40%      { transform: translateX(6px); }
+      60%      { transform: translateX(-4px); }
+      80%      { transform: translateX(4px); }
+    }
+    .shake { animation: shake 0.45s ease; }
+  </style>
+</head>
+<body>
+  <canvas id="stars-canvas"></canvas>
+  <div id="root" style="position:relative;z-index:1;"></div>
+
+  <script>
+    /* ---- Starfield ---- */
+    (function () {
+      const canvas = document.getElementById('stars-canvas');
+      const ctx = canvas.getContext('2d');
+      let stars = [];
+
+      function resize() {
+        canvas.width  = window.innerWidth;
+        canvas.height = window.innerHeight;
+        stars = Array.from({ length: 120 }, () => ({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          r: Math.random() * 1.4 + 0.2,
+          a: Math.random(),
+          da: (Math.random() * 0.008 + 0.003) * (Math.random() < 0.5 ? 1 : -1),
+          col: ['#ffffff','#b0e0ff','#ffd0ff','#ffe9a0'][Math.floor(Math.random()*4)],
+        }));
+      }
+
+      function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        stars.forEach(s => {
+          s.a += s.da;
+          if (s.a > 1 || s.a < 0) s.da *= -1;
+          ctx.globalAlpha = s.a;
+          ctx.fillStyle = s.col;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.globalAlpha = 1;
+        requestAnimationFrame(draw);
+      }
+
+      resize();
+      window.addEventListener('resize', resize);
+      draw();
+    })();
+  </script>
+
+  <script type="text/babel">
+    const { useState, useEffect, useCallback, useRef } = React;
+
+    /* ── Word bank ── */
+    const WORDS = [
+      { word: 'GALAXY',      hint: 'A vast system of billions of stars' },
+      { word: 'NEBULA',      hint: 'A giant cloud of gas and cosmic dust' },
+      { word: 'SUPERNOVA',   hint: 'The spectacular explosion of a dying star' },
+      { word: 'ASTEROID',    hint: 'A rocky body orbiting the Sun' },
+      { word: 'COMET',       hint: 'An icy body with a glowing tail' },
+      { word: 'SATURN',      hint: 'The planet famous for its rings' },
+      { word: 'JUPITER',     hint: 'The largest planet in our Solar System' },
+      { word: 'NEPTUNE',     hint: 'The windiest planet, farthest from the Sun' },
+      { word: 'COSMOS',      hint: 'Another word for the entire universe' },
+      { word: 'ORBIT',       hint: 'The curved path of a celestial body' },
+      { word: 'METEOR',      hint: 'A space rock that streaks through the sky' },
+      { word: 'PULSAR',      hint: 'A rapidly spinning neutron star' },
+      { word: 'QUASAR',      hint: 'The brilliant nucleus of a distant galaxy' },
+      { word: 'ASTRONAUT',   hint: 'A human trained to travel into space' },
+      { word: 'TELESCOPE',   hint: 'Instrument used to observe distant stars' },
+      { word: 'SPACECRAFT',  hint: 'A vehicle built for space exploration' },
+      { word: 'ROCKET',      hint: 'Propels a vehicle into outer space' },
+      { word: 'ANDROMEDA',   hint: 'Our nearest large galaxy neighbour' },
+      { word: 'BLACKHOLE',   hint: 'Where gravity is so strong light cannot escape' },
+      { word: 'WORMHOLE',    hint: 'A theoretical shortcut through space-time' },
+      { word: 'GRAVITY',     hint: 'The force that keeps planets in orbit' },
+      { word: 'ECLIPSE',     hint: 'When one celestial body blocks another\'s light' },
+      { word: 'PHOTON',      hint: 'The fundamental particle that carries light' },
+      { word: 'AURORA',      hint: 'Colourful polar lights caused by solar wind' },
+      { word: 'MILKYWAY',    hint: 'The galaxy containing our Solar System' },
+      { word: 'VOYAGER',     hint: 'NASA probe launched in 1977 to explore deep space' },
+      { word: 'HUBBLE',      hint: 'Famous space telescope launched in 1990' },
+      { word: 'SOLARSYSTEM', hint: 'Our Sun and everything bound to it by gravity' },
+      { word: 'STARDUST',    hint: 'Microscopic particles of cosmic origin' },
+      { word: 'EXOPLANET',   hint: 'A planet orbiting a star outside our Solar System' },
+    ];
+
+    const MAX_WRONG = 6;
+    const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+
+    /* Colour palette for keyboard keys — cycles through 6 colours */
+    const KEY_STYLES = [
+      { bg: 'linear-gradient(160deg,#22d3ee,#0891b2)', color: '#003344', shadow: '#0ff' },
+      { bg: 'linear-gradient(160deg,#c084fc,#7c3aed)', color: '#1a003d', shadow: '#c0f' },
+      { bg: 'linear-gradient(160deg,#fb7185,#be123c)', color: '#2d0010', shadow: '#f48' },
+      { bg: 'linear-gradient(160deg,#fde047,#ca8a04)', color: '#2a1d00', shadow: '#fd0' },
+      { bg: 'linear-gradient(160deg,#4ade80,#16a34a)', color: '#001d0e', shadow: '#0f8' },
+      { bg: 'linear-gradient(160deg,#fb923c,#c2410c)', color: '#2a0d00', shadow: '#f80' },
+    ];
+
+    /* ── SVG Hangman (neon, space-themed) ── */
+    function HangmanSVG({ wrongCount, isLost }) {
+      const line = (props) => (
+        <line strokeWidth="3" strokeLinecap="round" {...props} />
+      );
+
+      return (
+        <svg
+          viewBox="0 0 200 230"
+          style={{ width: '100%', maxWidth: 220, display: 'block', margin: '0 auto', filter: 'drop-shadow(0 0 6px #00d4ff)' }}
+        >
+          {/* Ground */}
+          <line x1="10" y1="218" x2="190" y2="218" stroke="#334155" strokeWidth="3" strokeLinecap="round" />
+          {/* Post */}
+          <line x1="55" y1="218" x2="55" y2="15"  stroke="#334155" strokeWidth="4" strokeLinecap="round" />
+          {/* Beam */}
+          <line x1="55" y1="15"  x2="135" y2="15"  stroke="#334155" strokeWidth="4" strokeLinecap="round" />
+          {/* Rope */}
+          <line x1="135" y1="15" x2="135" y2="42"  stroke="#7c6f5a" strokeWidth="2.5" strokeLinecap="round" />
+
+          {/* Part 1 — Head */}
+          {wrongCount >= 1 && (
+            <circle cx="135" cy="57" r="15"
+              fill="none" stroke={isLost ? '#ff4444' : '#e879f9'}
+              strokeWidth="2.8"
+              style={{ filter: `drop-shadow(0 0 5px ${isLost ? '#f44' : '#e879f9'})` }}
+            />
+          )}
+
+          {/* Part 2 — Torso */}
+          {wrongCount >= 2 && (
+            line({ x1:"135", y1:"72", x2:"135", y2:"135", stroke:"#38bdf8",
+                   style:{ filter:'drop-shadow(0 0 5px #38bdf8)' } })
+          )}
+
+          {/* Part 3 — Left arm */}
+          {wrongCount >= 3 && (
+            line({ x1:"135", y1:"88", x2:"110", y2:"112", stroke:"#facc15",
+                   style:{ filter:'drop-shadow(0 0 5px #facc15)' } })
+          )}
+
+          {/* Part 4 — Right arm */}
+          {wrongCount >= 4 && (
+            line({ x1:"135", y1:"88", x2:"160", y2:"112", stroke:"#facc15",
+                   style:{ filter:'drop-shadow(0 0 5px #facc15)' } })
+          )}
+
+          {/* Part 5 — Left leg */}
+          {wrongCount >= 5 && (
+            line({ x1:"135", y1:"135", x2:"112", y2:"168", stroke:"#f87171",
+                   style:{ filter:'drop-shadow(0 0 5px #f87171)' } })
+          )}
+
+          {/* Part 6 — Right leg */}
+          {wrongCount >= 6 && (
+            line({ x1:"135", y1:"135", x2:"158", y2:"168", stroke:"#f87171",
+                   style:{ filter:'drop-shadow(0 0 5px #f87171)' } })
+          )}
+
+          {/* X eyes when dead */}
+          {isLost && wrongCount >= 1 && (
+            <>
+              <line x1="126" y1="52" x2="130" y2="56" stroke="#ff0" strokeWidth="2" strokeLinecap="round" />
+              <line x1="130" y1="52" x2="126" y2="56" stroke="#ff0" strokeWidth="2" strokeLinecap="round" />
+              <line x1="138" y1="52" x2="142" y2="56" stroke="#ff0" strokeWidth="2" strokeLinecap="round" />
+              <line x1="142" y1="52" x2="138" y2="56" stroke="#ff0" strokeWidth="2" strokeLinecap="round" />
+            </>
+          )}
+        </svg>
+      );
+    }
+
+    /* ── Life indicators ── */
+    function Lives({ remaining, max }) {
+      return (
+        <div style={{ display:'flex', gap:'0.35rem', justifyContent:'center' }}>
+          {Array.from({ length: max }, (_, i) => (
+            <span key={i} style={{ fontSize:'1.1rem', filter: i < remaining ? 'none' : 'grayscale(1) opacity(0.3)' }}>
+              {i < remaining ? '🔵' : '💀'}
+            </span>
+          ))}
+        </div>
+      );
+    }
+
+    /* ── Main App ── */
+    function App() {
+      const pickWord = () => WORDS[Math.floor(Math.random() * WORDS.length)];
+
+      const [wordData, setWordData] = useState(pickWord);
+      const [guessed, setGuessed]   = useState(new Set());
+      const [shaking, setShaking]   = useState(false);
+      const shakeTimer = useRef(null);
+
+      const word        = wordData.word;
+      const wrongGuesses = [...guessed].filter(l => !word.includes(l));
+      const wrongCount   = wrongGuesses.length;
+      const isWon        = word.split('').every(l => guessed.has(l));
+      const isLost       = wrongCount >= MAX_WRONG;
+      const isOver       = isWon || isLost;
+
+      const guess = useCallback((letter) => {
+        if (isOver || guessed.has(letter)) return;
+        const isWrong = !word.includes(letter);
+        if (isWrong) {
+          clearTimeout(shakeTimer.current);
+          setShaking(true);
+          shakeTimer.current = setTimeout(() => setShaking(false), 500);
+        }
+        setGuessed(prev => new Set([...prev, letter]));
+      }, [isOver, guessed, word]);
+
+      const newGame = () => {
+        let next;
+        do { next = pickWord(); } while (next.word === word);
+        setWordData(next);
+        setGuessed(new Set());
+      };
+
+      /* Keyboard support */
+      useEffect(() => {
+        const handler = (e) => {
+          const k = e.key.toUpperCase();
+          if (ALPHABET.includes(k)) guess(k);
+        };
+        window.addEventListener('keydown', handler);
+        return () => window.removeEventListener('keydown', handler);
+      }, [guess]);
+
+      const remaining = MAX_WRONG - wrongCount;
+
+      return (
+        <div style={{ minHeight:'100vh', display:'flex', flexDirection:'column', alignItems:'center', padding:'1rem 0.75rem 2rem' }}>
+
+          {/* ── Title ── */}
+          <h1 className="glow-cyan"  style={{ color:'#00d4ff', fontSize:'clamp(0.9rem,4vw,1.4rem)', letterSpacing:'0.05em', marginBottom:'0.2rem', textAlign:'center' }}>
+            🚀 SPACE
+          </h1>
+          <h2 className="glow-pink"  style={{ color:'#f0abfc', fontSize:'clamp(0.8rem,3.5vw,1.2rem)', letterSpacing:'0.08em', marginBottom:'0.9rem', textAlign:'center' }}>
+            HANGMAN
+          </h2>
+
+          {/* ── Hint ── */}
+          <div className="hint-box" style={{ marginBottom:'1rem' }}>
+            HINT: {wordData.hint}
+          </div>
+
+          {/* ── Main board: SVG + info ── */}
+          <div style={{ display:'flex', flexWrap:'wrap', justifyContent:'center', gap:'1rem', width:'100%', maxWidth:480, marginBottom:'0.75rem' }}>
+
+            {/* Hangman */}
+            <div className={shaking ? 'shake' : ''} style={{ width:180, flexShrink:0 }}>
+              <HangmanSVG wrongCount={wrongCount} isLost={isLost} />
+            </div>
+
+            {/* Right panel */}
+            <div style={{ display:'flex', flexDirection:'column', alignItems:'center', gap:'0.75rem', flex:1, minWidth:160 }}>
+
+              {/* Lives */}
+              <Lives remaining={remaining} max={MAX_WRONG} />
+
+              {/* Word display */}
+              <div style={{ display:'flex', flexWrap:'wrap', justifyContent:'center', gap:'0.4rem', margin:'0.25rem 0' }}>
+                {word.split('').map((letter, i) => {
+                  const revealed = guessed.has(letter) || isLost;
+                  return (
+                    <div key={i} className="letter-tile">
+                      <span style={{
+                        color: guessed.has(letter) ? '#00d4ff' : (isLost && !guessed.has(letter) ? '#ff6b6b' : 'transparent'),
+                        textShadow: guessed.has(letter) ? '0 0 10px #00d4ff' : (isLost ? '0 0 8px #f44' : 'none'),
+                        WebkitTextStroke: (!revealed) ? '2px #334155' : '0',
+                      }}>
+                        {revealed ? letter : '_'}
+                      </span>
+                      <div className="underline-bar" style={{ width: '1.3rem' }} />
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Wrong letters */}
+              {wrongGuesses.length > 0 && (
+                <div style={{ textAlign:'center' }}>
+                  <span style={{ color:'#f87171', fontSize:'0.45rem', fontFamily:"'Press Start 2P',monospace", letterSpacing:'0.1em' }}>
+                    MISSED: {wrongGuesses.join('  ')}
+                  </span>
+                </div>
+              )}
+
+              {/* Win / Lose banner */}
+              {isWon && (
+                <div style={{ textAlign:'center' }}>
+                  <p className="glow-green win-pulse" style={{ color:'#4ade80', fontSize:'0.7rem' }}>🌟 YOU WIN! 🌟</p>
+                  <p style={{ color:'#8ecfde', fontSize:'0.42rem', marginTop:'0.4rem' }}>The word was {word}</p>
+                </div>
+              )}
+              {isLost && (
+                <div style={{ textAlign:'center' }}>
+                  <p className="glow-red" style={{ color:'#f87171', fontSize:'0.65rem' }}>💀 GAME OVER</p>
+                  <p style={{ color:'#8ecfde', fontSize:'0.42rem', marginTop:'0.4rem' }}>The word was {word}</p>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* ── Keyboard ── */}
+          {!isOver && (
+            <div style={{ width:'100%', maxWidth:440, marginTop:'0.5rem' }}>
+              <div style={{ display:'flex', flexWrap:'wrap', justifyContent:'center', gap:'0.3rem' }}>
+                {ALPHABET.map((letter, i) => {
+                  const done    = guessed.has(letter);
+                  const correct = done && word.includes(letter);
+                  const wrong   = done && !word.includes(letter);
+                  const style   = KEY_STYLES[i % KEY_STYLES.length];
+
+                  let bg, color, boxShadow, opacity;
+                  if (correct) {
+                    bg = 'linear-gradient(160deg,#4ade80,#16a34a)';
+                    color = '#001d0e';
+                    boxShadow = '0 0 8px #0f8';
+                    opacity = 0.55;
+                  } else if (wrong) {
+                    bg = '#1e293b';
+                    color = '#475569';
+                    boxShadow = 'none';
+                    opacity = 0.5;
+                  } else {
+                    bg = style.bg;
+                    color = style.color;
+                    boxShadow = `0 0 6px ${style.shadow}55`;
+                    opacity = 1;
+                  }
+
+                  return (
+                    <button
+                      key={letter}
+                      className="key-btn"
+                      onClick={() => guess(letter)}
+                      disabled={done}
+                      style={{ background: bg, color, boxShadow, opacity }}
+                    >
+                      {letter}
+                    </button>
+                  );
+                })}
+              </div>
+              <p style={{ textAlign:'center', color:'#334155', fontSize:'0.38rem', marginTop:'0.75rem' }}>
+                tap a button or press a key on your keyboard
+              </p>
+            </div>
+          )}
+
+          {/* ── Play Again ── */}
+          {isOver && (
+            <button className="play-btn" onClick={newGame} style={{ marginTop:'1.25rem' }}>
+              🚀 PLAY AGAIN
+            </button>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
