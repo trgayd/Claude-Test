@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Scotch Distillery Database</title>
+  <meta name="description" content="Comprehensive searchable database of 106 Scotch whisky distilleries, organised by region, sorted by year of foundation, with top expressions and flavour profiles." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- ── Header ──────────────────────────────────────────── -->
+  <header id="header">
+    <div class="header-brand">
+      <div class="brand-icon">🥃</div>
+      <div class="brand-text">
+        <div class="brand-title">Scotch Distillery Database</div>
+        <div class="brand-sub">Scotland's Single Malts</div>
+      </div>
+    </div>
+
+    <div class="search-wrap">
+      <input
+        type="search"
+        id="searchInput"
+        placeholder="Search by name, region, town, expression or flavour…"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <span class="search-icon">⌕</span>
+    </div>
+
+    <div class="header-stats" id="headerStats">
+      <!-- Populated by app.js -->
+    </div>
+  </header>
+
+  <!-- ── Region Navigation ────────────────────────────────── -->
+  <nav id="regionNav" aria-label="Filter by region">
+    <!-- Populated by app.js -->
+  </nav>
+
+  <!-- ── Sort Bar ─────────────────────────────────────────── -->
+  <div id="sortBar" aria-label="Sort options">
+    <span class="sort-label">Sort:</span>
+    <button class="sort-btn active" data-sort="year">By Year Founded</button>
+    <button class="sort-btn" data-sort="prestige">By Prestige</button>
+  </div>
+
+  <!-- ── Search Banner ────────────────────────────────────── -->
+  <div id="searchBanner" role="status" aria-live="polite"></div>
+
+  <!-- ── Main Content ─────────────────────────────────────── -->
+  <main id="main" aria-live="polite">
+    <!-- Populated by app.js -->
+  </main>
+
+  <!-- ── Back to Top ──────────────────────────────────────── -->
+  <button id="backToTop" aria-label="Back to top" title="Back to top">↑</button>
+
+  <!-- ── Scripts ──────────────────────────────────────────── -->
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
